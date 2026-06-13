@@ -1,497 +1,417 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch } from "../store";
+
 import useEditor from "../hooks/useEditor";
 import useToast from "../hooks/useToast";
+import useAuth from "../hooks/useAuth";
+import useCollaboration from "../hooks/useCollaboration";
+
 import {
   setSessionId,
   setLanguage as setLang,
+  loadSavedCode,
+  newSession,
+  saveRequest,
   setFontSize,
 } from "../store/editor/editor.slice";
+import { selectCodeId } from "../store/editor/editor.selectors";
 import { generateSessionId } from "../utils/helpers";
-import { ROUTES } from "../utils/constants";
-import { getLanguageOptions } from "../utils/languageConfig";
-import { THEMES } from "../utils/constants";
+import { getCodeByIdApi } from "../services/codeService";
 
 import CodeEditor from "../components/editor/CodeEditor";
 import OutputConsole from "../components/editor/OutputConsole";
+import LanguageSelector from "../components/editor/LanguageSelector";
+import ThemeSelector from "../components/editor/ThemeSelector";
 import CollabPanel from "../components/editor/CollabPanel";
-import ResizablePanels from "../components/common/ResizablePanels";
+import Button from "../components/common/Button";
 import Modal from "../components/common/Modal";
+import ResizablePanels from "../components/common/ResizablePanels";
+import Loader from "../components/common/Loader";
+import { getLanguageById } from "../utils/languageConfig";
+import { selectCode } from "../store/editor/editor.selectors";
 
-// ── tiny SVG icons ────────────────────────────────────────────────────────────
 const RunIcon = () => (
-  <svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor">
-    <path d="M3 2.5l8 4-8 4V2.5z" />
+  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M8 5v14l11-7z" />
   </svg>
 );
+
 const SaveIcon = () => (
   <svg
-    width="13"
-    height="13"
-    viewBox="0 0 13 13"
+    className="w-3.5 h-3.5"
     fill="none"
+    viewBox="0 0 24 24"
     stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
   >
-    <path d="M2 10.5v-8a1 1 0 0 1 1-1h5.5L11 4v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />
-    <path d="M4 1.5v3h5v-3M4 7.5h5" />
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={2}
+      d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"
+    />
   </svg>
-);
-const BackIcon = () => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 14 14"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M9 11L5 7l4-4" />
-  </svg>
-);
-const UsersIcon = () => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 14 14"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.4"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <circle cx="5" cy="4.5" r="2" />
-    <path d="M1 12c0-2.2 1.8-4 4-4s4 1.8 4 4" />
-    <path d="M10 6c1.1 0 2 .9 2 2M12 12c0-1.7-1.1-3.1-2.6-3.6" />
-  </svg>
-);
-
-// ── Reusable toolbar button ───────────────────────────────────────────────────
-const TBtn = ({
-  onClick,
-  children,
-  variant = "ghost",
-  disabled = false,
-  isLoading = false,
-  title,
-}: {
-  onClick?: () => void;
-  children: React.ReactNode;
-  variant?: "ghost" | "primary" | "secondary";
-  disabled?: boolean;
-  isLoading?: boolean;
-  title?: string;
-}) => {
-  const [hov, setHov] = useState(false);
-  const base: React.CSSProperties = {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "5px",
-    height: "32px",
-    padding: "0 11px",
-    borderRadius: "var(--r-sm)",
-    fontSize: "12px",
-    fontWeight: 500,
-    fontFamily: "var(--sans)",
-    cursor: disabled || isLoading ? "not-allowed" : "pointer",
-    opacity: disabled ? 0.45 : 1,
-    border: "1.5px solid transparent",
-    transition: "all var(--t-fast)",
-    whiteSpace: "nowrap",
-    flexShrink: 0,
-    background:
-      variant === "primary"
-        ? "var(--fire)"
-        : variant === "secondary"
-        ? hov
-          ? "var(--subtle)"
-          : "var(--surface)"
-        : hov
-        ? "var(--surface)"
-        : "transparent",
-    color: variant === "primary" ? "#fff" : hov ? "var(--ink)" : "var(--mid)",
-    borderColor: variant === "secondary" ? "var(--subtle)" : "transparent",
-    transform: hov && !disabled ? "translateY(-1px)" : "none",
-    filter: variant === "primary" && hov ? "brightness(1.1)" : "none",
-    boxShadow: variant === "primary" && hov ? "var(--fire-glow)" : "none",
-  };
-  return (
-    <button
-      style={base}
-      onClick={onClick}
-      disabled={disabled || isLoading}
-      title={title}
-      onMouseEnter={() => setHov(true)}
-      onMouseLeave={() => setHov(false)}
-    >
-      {isLoading ? (
-        <span
-          style={{
-            width: "11px",
-            height: "11px",
-            border: "2px solid currentColor",
-            borderTopColor: "transparent",
-            borderRadius: "50%",
-            animation: "spin 0.7s linear infinite",
-          }}
-        />
-      ) : (
-        children
-      )}
-    </button>
-  );
-};
-
-const TSelect = ({
-  value,
-  onChange,
-  options,
-  minWidth = "110px",
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  minWidth?: string;
-}) => (
-  <select
-    value={value}
-    onChange={(e) => onChange(e.target.value)}
-    style={{
-      height: "32px",
-      padding: "0 10px",
-      background: "var(--surface)",
-      color: "var(--ink)",
-      border: "1.5px solid var(--subtle)",
-      borderRadius: "var(--r-sm)",
-      fontSize: "12px",
-      fontFamily: "var(--mono)",
-      cursor: "pointer",
-      outline: "none",
-      minWidth,
-      flexShrink: 0,
-      transition: "border-color var(--t-fast)",
-    }}
-    onFocus={(e) => (e.currentTarget.style.borderColor = "var(--fire)")}
-    onBlur={(e) => (e.currentTarget.style.borderColor = "var(--subtle)")}
-  >
-    {options.map((o) => (
-      <option key={o.value} value={o.value}>
-        {o.label}
-      </option>
-    ))}
-  </select>
-);
-
-const Divider = () => (
-  <div
-    style={{
-      width: "1px",
-      height: "20px",
-      background: "var(--subtle)",
-      flexShrink: 0,
-    }}
-  />
 );
 
 const Editor = () => {
-  const { sessionId: urlSessionId } = useParams<{ sessionId: string }>();
+  const { sessionId: urlSessionId, codeId: urlCodeId } = useParams<{
+    sessionId?: string;
+    codeId?: string;
+  }>();
+
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   const toast = useToast();
+  const { isLoggedIn } = useAuth();
 
-  const [saveModalOpen, setSaveModalOpen] = useState(false);
-  const [saveTitle, setSaveTitle] = useState("");
+  const { runCode, saveCode, isRunning, isSaving, fontSize, code, language } =
+    useEditor();
+
+  const { joinSession, leave, isConnected, users } = useCollaboration();
+  const currentCodeId = useSelector(selectCodeId);
+
   const [collabOpen, setCollabOpen] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [joinModalOpen, setJoinModalOpen] = useState(false); // ← NEW
+  const [saveTitle, setSaveTitle] = useState("");
+  const [joinSessionInput, setJoinSessionInput] = useState(""); // ← NEW
+  const [isLoadingCode, setIsLoadingCode] = useState(false);
+  const [copiedText, setCopiedText] = useState(""); // ← NEW: copy feedback
+  const [waitingForSession, setWaitingForSession] = useState(
+    // Only show waiting if joining existing session (has session ID in URL)
+    Boolean(urlSessionId)
+  );
 
-  const {
-    runCode,
-    saveCode,
-    isRunning,
-    isSaving,
-    fontSize,
-    code,
-    language,
-    theme,
-    setTheme,
-    setLanguage,
-  } = useEditor();
+  // ✅ Computed once on mount, never changes
+  const [activeSession] = useState(() => urlSessionId ?? generateSessionId());
 
-  const langOptions = getLanguageOptions();
-  const themeOptions = THEMES;
-  const activeSession = urlSessionId ?? generateSessionId();
-
+  // ── On mount: load saved code OR set language from state ──
   useEffect(() => {
+    // Case 1: Opening a saved code via /editor/code/:codeId
+    if (urlCodeId) {
+      const loadCode = async () => {
+        setIsLoadingCode(true);
+        try {
+          const saved = await getCodeByIdApi(urlCodeId);
+          dispatch(
+            loadSavedCode({
+              code: saved.code,
+              language: saved.language,
+              codeId: saved.id,
+            })
+          );
+        } catch {
+          toast.error("Failed to load saved code");
+          navigate("/dashboard");
+        } finally {
+          setIsLoadingCode(false);
+        }
+      };
+      loadCode();
+      return;
+    }
+
+    // Case 2: New session via /editor/:sessionId
+    dispatch(setSessionId(activeSession));
+
+    const state = location.state as { language?: string } | null;
+
+    // If coming from Quick Start, dispatch newSession first to clear old code
+    if (state?.language) {
+      dispatch(newSession());
+      dispatch(setLang(state.language));
+    } else if (!urlSessionId) {
+      // Fresh /editor with no session ID — clear to default
+      dispatch(newSession());
+    }
+
+    window.history.replaceState({}, "");
+  }, [urlCodeId, urlSessionId]);
+
+  const hasJoined = useRef(false);
+
+  // ── Load code / set language ──
+  useEffect(() => {
+    if (urlCodeId) {
+      const loadCode = async () => {
+        setIsLoadingCode(true);
+        try {
+          const saved = await getCodeByIdApi(urlCodeId);
+          dispatch(
+            loadSavedCode({
+              code: saved.code,
+              language: saved.language,
+              codeId: saved.id,
+            })
+          );
+        } catch {
+          toast.error("Failed to load saved code");
+          navigate("/dashboard");
+        } finally {
+          setIsLoadingCode(false);
+        }
+      };
+      loadCode();
+      return;
+    }
+
     dispatch(setSessionId(activeSession));
     const state = location.state as { language?: string } | null;
-    if (state?.language) dispatch(setLang(state.language));
+    if (state?.language) {
+      dispatch(newSession());
+      dispatch(setLang(state.language));
+    } else if (!urlSessionId) {
+      dispatch(newSession());
+    }
+    window.history.replaceState({}, "");
+  }, []); // ← empty deps, runs once on mount only
+
+  // ── Auto join collab ──
+  useEffect(() => {
+    if (!urlCodeId && isLoggedIn && !hasJoined.current) {
+      hasJoined.current = true;
+      joinSession(activeSession);
+    }
+    return () => {
+      if (hasJoined.current) {
+        leave();
+        hasJoined.current = false;
+      }
+    };
+  }, []);
+
+  // ── Auto join collab session ──
+  useEffect(() => {
+    if (activeSession && isLoggedIn && !urlCodeId) {
+      joinSession(activeSession);
+    }
+    return () => {
+      leave();
+    };
   }, [activeSession]);
 
-  const handleRun = () => {
-    runCode();
-    toast.info("Running…");
+  // ── Copy with feedback ──
+  const copyWithFeedback = (text: string, label: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedText(label);
+      toast.success(`${label} copied!`);
+      setTimeout(() => setCopiedText(""), 2000);
+    });
   };
 
-  const handleSave = () => {
-    if (!saveTitle.trim()) return;
-    saveCode({ title: saveTitle, language, code });
-    setSaveModalOpen(false);
-    setSaveTitle("");
-    toast.success("Saved!");
+  // ── Join session by ID ──
+  const handleJoinSession = () => {
+    const id = joinSessionInput.trim().toUpperCase();
+    if (!id) return;
+    setJoinModalOpen(false);
+    setJoinSessionInput("");
+    navigate(`/editor/${id}`);
   };
+
+  if (isLoadingCode) {
+    return (
+      <div
+        className="flex items-center justify-center"
+        style={{ height: "100vh", background: "var(--bg-base)" }}
+      >
+        <Loader size="lg" text="Loading saved code..." />
+      </div>
+    );
+  }
+
+  // Watch for code changes from remote (session_code event)
+  const defaultCode = getLanguageById("python").defaultCode;
+
+  useEffect(() => {
+    if (waitingForSession && code !== defaultCode) {
+      setWaitingForSession(false);
+    }
+    // Timeout fallback — stop waiting after 5 seconds
+    const timer = setTimeout(() => setWaitingForSession(false), 5000);
+    return () => clearTimeout(timer);
+  }, [code, waitingForSession]);
 
   return (
     <div
+      className="flex flex-col"
       style={{
-        height: "100svh",
-        display: "flex",
-        flexDirection: "column",
-        background: "var(--paper)",
-        fontFamily: "var(--sans)",
-        overflow: "hidden",
+        height: "100vh",
+        paddingTop: "var(--navbar-height)",
+        background: "var(--bg-base)",
+        fontFamily: "var(--font-body)",
       }}
     >
-      {/* ══════════════════════════════════════════════════════════════════
-          EDITOR TOOLBAR — full, always visible
-      ══════════════════════════════════════════════════════════════════ */}
-      <header
+      {/* ── Toolbar ── */}
+      <div
+        className="flex items-center gap-3 px-4 flex-shrink-0 mt-48"
         style={{
           height: "52px",
-          flexShrink: 0,
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          padding: "0 14px",
-          background: "var(--paper)",
-          borderBottom: "1px solid var(--surface)",
-          zIndex: 100,
-          overflowX: "auto",
+          background: "var(--bg-surface)",
+          borderBottom: "1px solid var(--border)",
+          overflow: "hidden",
           marginTop: "52px",
         }}
       >
-        {/* ← Back to dashboard */}
-        <TBtn
-          onClick={() => navigate(ROUTES.DASHBOARD)}
-          title="Back to dashboard"
-        >
-          <BackIcon />
-          <span style={{ fontSize: "12px" }}>Dashboard</span>
-        </TBtn>
-
-        <Divider />
-
-        {/* Logo mark */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-          onClick={() => navigate(ROUTES.HOME)}
-        >
-          <svg width="22" height="22" viewBox="0 0 28 28" fill="none">
-            <rect width="28" height="28" rx="7" fill="var(--fire)" />
-            <path
-              d="M8 10L14 7L20 10V18L14 21L8 18Z"
-              fill="none"
-              stroke="white"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-            <circle cx="14" cy="14" r="2" fill="white" />
-          </svg>
+        {/* Left */}
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <LanguageSelector />
         </div>
 
-        <Divider />
+        {/* Right */}
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <ThemeSelector />
 
-        {/* Language selector */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span
-            style={{
-              fontSize: "10px",
-              fontFamily: "var(--mono)",
-              color: "var(--muted)",
-              letterSpacing: "0.06em",
-              flexShrink: 0,
-            }}
+          {/* Font size */}
+          <div
+            className="hidden md:flex items-center gap-0 rounded-lg overflow-hidden"
+            style={{ border: "1px solid var(--border)" }}
           >
-            LANG
-          </span>
-          <TSelect
-            value={language}
-            onChange={(v) => setLanguage(v)}
-            options={langOptions.map((o) => ({
-              value: o.value,
-              label: o.label,
-            }))}
-            minWidth="120px"
-          />
-        </div>
-
-        {/* Theme selector */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <span
-            style={{
-              fontSize: "10px",
-              fontFamily: "var(--mono)",
-              color: "var(--muted)",
-              letterSpacing: "0.06em",
-              flexShrink: 0,
-            }}
-          >
-            THEME
-          </span>
-          <TSelect
-            value={theme}
-            onChange={(v) => setTheme(v)}
-            options={themeOptions}
-            minWidth="110px"
-          />
-        </div>
-
-        {/* Font size */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            border: "1.5px solid var(--subtle)",
-            borderRadius: "var(--r-sm)",
-            overflow: "hidden",
-            flexShrink: 0,
-          }}
-        >
-          {[
-            {
-              label: "A−",
-              action: () => dispatch(setFontSize(Math.max(10, fontSize - 1))),
-            },
-            { label: String(fontSize), action: null },
-            {
-              label: "A+",
-              action: () => dispatch(setFontSize(Math.min(24, fontSize + 1))),
-            },
-          ].map((item, i) => (
             <button
-              key={i}
-              onClick={item.action ?? undefined}
-              disabled={!item.action}
+              onClick={() => dispatch(setFontSize(Math.max(10, fontSize - 1)))}
+              className="px-2.5 h-8 text-xs transition-colors"
               style={{
-                height: "32px",
-                padding: "0 10px",
-                background: "var(--surface)",
-                border: "none",
-                borderLeft: i > 0 ? "1px solid var(--subtle)" : "none",
-                color: item.action ? "var(--mid)" : "var(--ink)",
-                fontSize: item.action ? "11px" : "12px",
-                fontFamily: item.action ? "var(--sans)" : "var(--mono)",
-                cursor: item.action ? "pointer" : "default",
-                transition: "color var(--t-fast)",
-                minWidth: i === 1 ? "32px" : undefined,
-                textAlign: "center",
+                background: "var(--bg-elevated)",
+                color: "var(--text-secondary)",
               }}
-              onMouseEnter={(e) => {
-                if (item.action)
-                  (e.currentTarget as HTMLElement).style.color = "var(--ink)";
-              }}
-              onMouseLeave={(e) => {
-                if (item.action)
-                  (e.currentTarget as HTMLElement).style.color = "var(--mid)";
+              onMouseEnter={(e) =>
+                (e.currentTarget.style.color = "var(--text-primary)")
+              }
+              onMouseLeave={(e) =>
+                (e.currentTarget.style.color = "var(--text-secondary)")
+              }
+            >
+              A−
+            </button>
+            <span
+              className="px-2 h-8 flex items-center text-xs"
+              style={{
+                background: "var(--bg-elevated)",
+                color: "var(--text-muted)",
+                fontFamily: "var(--font-mono)",
+                borderLeft: "1px solid var(--border)",
+                borderRight: "1px solid var(--border)",
               }}
             >
-              {item.label}
+              {fontSize}
+            </span>
+            <button
+              onClick={() => dispatch(setFontSize(Math.min(24, fontSize + 1)))}
+              className="px-2.5 h-8 text-sm transition-colors"
+              style={{
+                background: "var(--bg-elevated)",
+                color: "var(--text-secondary)",
+              }}
+              onMouseEnter={(e) =>
+                (e.currentTarget.style.color = "var(--text-primary)")
+              }
+              onMouseLeave={(e) =>
+                (e.currentTarget.style.color = "var(--text-secondary)")
+              }
+            >
+              A+
             </button>
-          ))}
-        </div>
+          </div>
 
-        {/* Spacer */}
-        <div style={{ flex: 1 }} />
+          {/* Join Session button ← NEW */}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setJoinModalOpen(true)}
+            icon={
+              <svg
+                className="w-3.5 h-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"
+                />
+              </svg>
+            }
+          >
+            <span className="hidden sm:inline">Join</span>
+          </Button>
 
-        <Divider />
+          {/* Collab button */}
+          <Button
+            variant={isConnected ? "primary" : "ghost"}
+            size="sm"
+            onClick={() => setCollabOpen((p) => !p)}
+            icon={
+              <svg
+                className="w-3.5 h-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
+            }
+          >
+            <span className="hidden sm:inline">
+              {users.length > 0 ? `Collab (${users.length + 1})` : "Collab"}
+            </span>
+          </Button>
 
-        {/* Session ID pill */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            padding: "4px 10px",
-            background: "var(--surface)",
-            borderRadius: "99px",
-            border: "1px solid var(--subtle)",
-            flexShrink: 0,
-          }}
-        >
-          <span
-            style={{
-              width: "6px",
-              height: "6px",
-              borderRadius: "50%",
-              background: "var(--ok)",
-              animation: "pulse-dot 2s ease-in-out infinite",
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setSaveModalOpen(true)}
+            isLoading={isSaving}
+            icon={<SaveIcon />}
+          >
+            <span className="hidden sm:inline">Save</span>
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => {
+              runCode();
+              toast.info("Running...");
             }}
-          />
-          <code
+            isLoading={isRunning}
+            icon={<RunIcon />}
+          >
+            {isRunning ? "Running..." : "Run"}
+          </Button>
+        </div>
+      </div>
+
+      {/* ── Main content ── */}
+      <div
+        className="flex flex-1 overflow-hidden"
+        style={{ position: "relative" }}
+      >
+        {/* Waiting for session overlay */}
+        {waitingForSession && (
+          <div
+            className="absolute inset-0 flex items-center justify-center z-20"
             style={{
-              fontFamily: "var(--mono)",
-              fontSize: "10px",
-              color: "var(--muted)",
-              maxWidth: "90px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              background: "rgba(7,11,20,0.85)",
+              backdropFilter: "blur(4px)",
             }}
           >
-            {activeSession}
-          </code>
-        </div>
+            <div className="flex flex-col items-center gap-3">
+              <Loader size="md" />
+              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                Loading session code...
+              </p>
+            </div>
+          </div>
+        )}
 
-        {/* Collab */}
-        <TBtn
-          variant={collabOpen ? "secondary" : "ghost"}
-          onClick={() => setCollabOpen((p) => !p)}
-          title="Toggle collaboration panel"
-        >
-          <UsersIcon />
-          <span>Collab</span>
-        </TBtn>
-
-        {/* Save */}
-        <TBtn
-          variant="secondary"
-          onClick={() => setSaveModalOpen(true)}
-          isLoading={isSaving}
-          title="Save program"
-        >
-          <SaveIcon />
-          <span>Save</span>
-        </TBtn>
-
-        {/* Run */}
-        <TBtn
-          variant="primary"
-          onClick={handleRun}
-          isLoading={isRunning}
-          title="Run code (Ctrl+Enter)"
-        >
-          <RunIcon />
-          <span>{isRunning ? "Running…" : "Run"}</span>
-        </TBtn>
-      </header>
-
-      {/* ══════════════════════════════════════════════════════════════════
-          MAIN CONTENT
-      ══════════════════════════════════════════════════════════════════ */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        {/* Editor + Console */}
-        <div style={{ flex: 1, overflow: "hidden" }}>
+        <div className="flex-1 overflow-hidden">
           <ResizablePanels
             top={<CodeEditor />}
             bottom={<OutputConsole />}
@@ -501,146 +421,131 @@ const Editor = () => {
           />
         </div>
 
-        {/* Collab panel — slides in */}
         {collabOpen && (
-          <div
-            className="anim-slide-right"
-            style={{
-              flexShrink: 0,
-              width: "220px",
-              height: "100%",
-              overflow: "hidden",
-            }}
-          >
-            <CollabPanel
-              sessionId={activeSession}
-              onClose={() => setCollabOpen(false)}
-            />
-          </div>
+          <CollabPanel
+            sessionId={activeSession}
+            isConnected={isConnected}
+            users={users}
+            copiedText={copiedText}
+            onCopy={copyWithFeedback}
+            onClose={() => setCollabOpen(false)}
+          />
         )}
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════════
-          SAVE MODAL
-      ══════════════════════════════════════════════════════════════════ */}
+      {/* ── Save Modal ── */}
       <Modal
         isOpen={saveModalOpen}
         onClose={() => setSaveModalOpen(false)}
-        title="Save program"
+        title="Save Code"
         footer={
           <>
-            <button
-              onClick={() => setSaveModalOpen(false)}
-              style={{
-                height: "36px",
-                padding: "0 16px",
-                background: "var(--surface)",
-                color: "var(--ink)",
-                border: "1.5px solid var(--subtle)",
-                borderRadius: "var(--r-sm)",
-                fontSize: "13px",
-                cursor: "pointer",
-                fontFamily: "var(--sans)",
-                transition: "background var(--t-fast)",
-              }}
-              onMouseEnter={(e) =>
-                ((e.currentTarget as HTMLElement).style.background =
-                  "var(--subtle)")
-              }
-              onMouseLeave={(e) =>
-                ((e.currentTarget as HTMLElement).style.background =
-                  "var(--surface)")
-              }
-            >
+            <Button variant="secondary" onClick={() => setSaveModalOpen(false)}>
               Cancel
-            </button>
-            <button
-              onClick={handleSave}
+            </Button>
+            <Button
+              onClick={() => {
+                if (!saveTitle.trim()) return;
+                saveCode({ title: saveTitle, language, code });
+                setSaveModalOpen(false);
+                setSaveTitle("");
+              }}
               disabled={!saveTitle.trim()}
-              style={{
-                height: "36px",
-                padding: "0 18px",
-                background: "var(--fire)",
-                color: "#fff",
-                border: "none",
-                borderRadius: "var(--r-sm)",
-                fontSize: "13px",
-                fontWeight: 500,
-                cursor: saveTitle.trim() ? "pointer" : "not-allowed",
-                opacity: saveTitle.trim() ? 1 : 0.45,
-                fontFamily: "var(--sans)",
-                transition: "all var(--t-fast)",
-              }}
-              onMouseEnter={(e) => {
-                if (saveTitle.trim())
-                  (e.currentTarget as HTMLElement).style.filter =
-                    "brightness(1.08)";
-              }}
-              onMouseLeave={(e) =>
-                ((e.currentTarget as HTMLElement).style.filter = "none")
-              }
             >
               Save
-            </button>
+            </Button>
           </>
         }
       >
         <div>
           <label
+            className="block text-xs font-medium mb-2 uppercase tracking-wider"
             style={{
-              display: "block",
-              fontSize: "11px",
-              fontFamily: "var(--mono)",
-              color: "var(--muted)",
-              letterSpacing: "0.06em",
-              marginBottom: "10px",
+              color: "var(--text-muted)",
+              fontFamily: "var(--font-mono)",
             }}
           >
-            PROGRAM TITLE
+            Program Title
           </label>
           <input
             type="text"
             value={saveTitle}
             onChange={(e) => setSaveTitle(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") handleSave();
+              if (e.key === "Enter" && saveTitle.trim()) {
+                saveCode({ title: saveTitle, language, code });
+                setSaveModalOpen(false);
+                setSaveTitle("");
+              }
             }}
-            placeholder="e.g. Binary search tree"
+            placeholder="e.g. Binary Search"
             autoFocus
+            className="w-full px-4 h-10 rounded-lg text-sm outline-none"
             style={{
-              width: "100%",
-              height: "42px",
-              padding: "0 14px",
-              background: "var(--surface)",
-              border: "1.5px solid var(--subtle)",
-              borderRadius: "var(--r-sm)",
-              fontSize: "14px",
-              color: "var(--ink)",
-              fontFamily: "var(--sans)",
-              outline: "none",
-              transition:
-                "border-color var(--t-fast), box-shadow var(--t-fast)",
-            }}
-            onFocus={(e) => {
-              e.currentTarget.style.borderColor = "var(--fire)";
-              e.currentTarget.style.boxShadow =
-                "0 0 0 3px rgba(249,115,22,0.1)";
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.borderColor = "var(--subtle)";
-              e.currentTarget.style.boxShadow = "none";
+              background: "var(--bg-elevated)",
+              border: "1px solid var(--border)",
+              color: "var(--text-primary)",
             }}
           />
-          <p
-            style={{
-              fontSize: "11px",
-              color: "var(--muted)",
-              marginTop: "8px",
-              fontFamily: "var(--mono)",
-            }}
-          >
-            {language} · {code.split("\n").length} lines
+        </div>
+      </Modal>
+
+      {/* ── Join Session Modal ← NEW ── */}
+      <Modal
+        isOpen={joinModalOpen}
+        onClose={() => setJoinModalOpen(false)}
+        title="Join Collab Session"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setJoinModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleJoinSession}
+              disabled={!joinSessionInput.trim()}
+            >
+              Join
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            Enter a session ID shared by your collaborator to join their coding
+            session.
           </p>
+          <div>
+            <label
+              className="block text-xs font-medium mb-2 uppercase tracking-wider"
+              style={{
+                color: "var(--text-muted)",
+                fontFamily: "var(--font-mono)",
+              }}
+            >
+              Session ID
+            </label>
+            <input
+              type="text"
+              value={joinSessionInput}
+              onChange={(e) =>
+                setJoinSessionInput(e.target.value.toUpperCase())
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && joinSessionInput.trim())
+                  handleJoinSession();
+              }}
+              placeholder="e.g. ABC12345"
+              autoFocus
+              className="w-full px-4 h-10 rounded-lg text-sm outline-none"
+              style={{
+                background: "var(--bg-elevated)",
+                border: "1px solid var(--border)",
+                color: "var(--text-primary)",
+                fontFamily: "var(--font-mono)",
+                letterSpacing: "0.1em",
+              }}
+            />
+          </div>
         </div>
       </Modal>
     </div>

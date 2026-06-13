@@ -7,9 +7,9 @@ export const ROUTES = {
   DASHBOARD: "/dashboard",
   EDITOR: "/editor",
   EDITOR_SESSION: "/editor/:sessionId",
+  EDITOR_CODE: "/editor/code/:codeId",
   NOT_FOUND: "*",
 } as const;
-
 export const TOKEN_KEY = "cc_token";
 export const USER_KEY = "cc_user";
 

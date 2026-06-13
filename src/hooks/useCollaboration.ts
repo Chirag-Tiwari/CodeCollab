@@ -1,4 +1,5 @@
 import { useDispatch, useSelector } from "react-redux";
+import { useCallback } from "react";
 import type { AppDispatch } from "../store";
 import {
   selectIsConnected,
@@ -22,18 +23,21 @@ const useCollaboration = () => {
   const users = useSelector(selectSessionUsers);
   const error = useSelector(selectCollabError);
 
-  const joinSession = (sessionId: string): void => {
-    if (!user) return;
-    dispatch(joinRequest({ sessionId, username: user.username }));
-  };
+  const joinSession = useCallback(
+    (sessionId: string): void => {
+      if (!user) return;
+      dispatch(joinRequest({ sessionId, username: user.username }));
+    },
+    [dispatch, user]
+  );
 
-  const leave = (): void => {
+  const leave = useCallback((): void => {
     dispatch(leaveSession());
-  };
+  }, [dispatch]);
 
-  const clearError = (): void => {
+  const clearError = useCallback((): void => {
     dispatch(clearCollabError());
-  };
+  }, [dispatch]);
 
   return {
     isConnected,

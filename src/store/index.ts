@@ -3,27 +3,34 @@ import createSagaMiddleware from "redux-saga";
 import rootReducer from "./rootReducer";
 import { rootSaga } from "./rootSaga";
 
-// Create saga middleware
 const sagaMiddleware = createSagaMiddleware();
 
-// Configure store
 export const store = configureStore({
   reducer: rootReducer,
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({
-      // Saga handles async so thunk is not needed
       thunk: false,
-      // Allows non-serializable values if needed
-      serializableCheck: {
-        ignoredActions: ["persist/PERSIST"],
-      },
+      serializableCheck: { ignoredActions: ["persist/PERSIST"] },
     }).concat(sagaMiddleware),
 });
 
-// Run root saga
-sagaMiddleware.run(rootSaga);
+// ── Persist editor state to sessionStorage on every change ──
+store.subscribe(() => {
+  const state = store.getState();
+  try {
+    sessionStorage.setItem(
+      "cc_editor_state",
+      JSON.stringify({
+        code: state.editor.code,
+        language: state.editor.language,
+        theme: state.editor.theme,
+        fontSize: state.editor.fontSize,
+      })
+    );
+  } catch {}
+});
 
-// ---------- Types ----------
+sagaMiddleware.run(rootSaga);
 
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;

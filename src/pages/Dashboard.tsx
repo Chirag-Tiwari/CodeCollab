@@ -40,6 +40,7 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<SavedCode | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [joinId, setJoinId] = useState("");
 
   useEffect(() => {
     getCodesApi()
@@ -292,6 +293,90 @@ const Dashboard = () => {
             })}
           </div>
         </div>
+        {/* ── Join Session ── */}
+        <div
+          className="anim-fade-up"
+          style={{ marginBottom: "40px", animationDelay: "100ms" }}
+        >
+          <h2
+            style={{
+              fontSize: "12px",
+              fontFamily: "var(--mono)",
+              color: "var(--muted)",
+              letterSpacing: "0.06em",
+              marginBottom: "14px",
+            }}
+          >
+            JOIN SESSION
+          </h2>
+          <div
+            style={{
+              display: "flex",
+              gap: "10px",
+              alignItems: "center",
+              padding: "16px 20px",
+              background: "var(--surface)",
+              borderRadius: "var(--r-md)",
+              border: "1px solid var(--subtle)",
+            }}
+          >
+            <div style={{ flex: 1 }}>
+              <input
+                type="text"
+                value={joinId}
+                onChange={(e) => setJoinId(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && joinId.trim()) {
+                    navigate(`/editor/${joinId.trim()}`);
+                  }
+                }}
+                placeholder="Paste session ID (e.g. ABC12345)"
+                style={{
+                  width: "100%",
+                  padding: "10px 14px",
+                  background: "var(--paper)",
+                  border: "1px solid var(--subtle)",
+                  borderRadius: "var(--r-sm)",
+                  fontSize: "13px",
+                  fontFamily: "var(--mono)",
+                  color: "var(--ink)",
+                  outline: "none",
+                  letterSpacing: "0.05em",
+                }}
+              />
+            </div>
+            <Button
+              onClick={() => {
+                if (!joinId.trim()) return;
+                navigate(`/editor/${joinId.trim()}`);
+              }}
+              disabled={!joinId.trim()}
+              icon={
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M13 5l7 7-7 7M5 12h14"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              }
+            >
+              Join
+            </Button>
+          </div>
+          <p
+            style={{
+              fontSize: "11px",
+              color: "var(--muted)",
+              marginTop: "8px",
+              fontFamily: "var(--mono)",
+            }}
+          >
+            Ask your collaborator to share their session ID or invite link
+          </p>
+        </div>
 
         {/* ── Saved programs ── */}
         <div className="anim-fade-up" style={{ animationDelay: "120ms" }}>
@@ -515,11 +600,7 @@ const Dashboard = () => {
                         <Button
                           size="xs"
                           variant="secondary"
-                          onClick={() =>
-                            navigate(ROUTES.EDITOR, {
-                              state: { savedCode: code },
-                            })
-                          }
+                          onClick={() => navigate(`/editor/code/${code.id}`)}
                         >
                           Open
                         </Button>

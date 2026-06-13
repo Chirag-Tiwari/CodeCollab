@@ -46,7 +46,11 @@ function createSocketChannel(socket: Socket): EventChannel<unknown> {
       emit(setCodeFromRemote(data.code))
     );
 
-    // Cleanup
+    // ← NEW: load session code when joining an existing session
+    socket.on("session_code", (data: { code: string }) =>
+      emit(setCodeFromRemote(data.code))
+    );
+
     return () => {
       socket.off("connect");
       socket.off("disconnect");
@@ -55,6 +59,7 @@ function createSocketChannel(socket: Socket): EventChannel<unknown> {
       socket.off(COLLAB_EVENTS.USER_LEFT);
       socket.off(COLLAB_EVENTS.SESSION_USERS);
       socket.off(COLLAB_EVENTS.CODE_CHANGE);
+      socket.off("session_code"); // ← NEW
     };
   });
 }

@@ -8,3 +8,4 @@ export const selectIsRunning = (s: RootState) => s.editor.isRunning;
 export const selectResult = (s: RootState) => s.editor.result;
 export const selectSessionId = (s: RootState) => s.editor.sessionId;
 export const selectIsSaving = (s: RootState) => s.editor.isSaving;
+export const selectCodeId = (s: RootState) => s.editor.codeId; // ← NEW
